@@ -351,7 +351,7 @@ function buildLineItemParams(tier, addOnIds, planRef) {
   return {
     ...items,
     ...extra,
-    ...launchFeeLineItem(index),
+    ...(planRef && planRef.waiveLaunchFee ? {} : launchFeeLineItem(index)),
   };
 }
 
@@ -600,7 +600,8 @@ export async function POST(request) {
     responder: offer.responder,
     mode: tier.mode,
   });
-  if (offer.local || offer.responder) {
+  const promo = sanitize(body.promo, 40) === "tier4-setup" && tier.id === "tier4" && tier.mode === "subscription";
+  if (offer.local || offer.responder || promo) {
     try {
       const blocked = await offerBlockedByHistory(email, secret);
       if (blocked) {
@@ -635,7 +636,7 @@ export async function POST(request) {
     logo_name: logoName,
     logo_provided: logoName ? "yes" : "no",
     form_handler: "staticforms",
-    launch_fee_cents: String(LAUNCH_FEE_CENTS),
+    launch_fee_cents: promo ? "0" : String(LAUNCH_FEE_CENTS),
     addons: addOnIds.join(",") || "none",
     performance_reports_requested: addOnIds.includes("performance_reports")
       ? "yes"
@@ -651,6 +652,7 @@ export async function POST(request) {
     offer_attested: offer.attested ? "yes" : "no",
     offer_service: offer.service,
     discount_applies: totals.discountCents > 0 ? "yes" : "no",
+    promo: promo ? "tier4-setup" : "",
   };
 
   const saved = await saveOnboardingRecord(
@@ -705,7 +707,11 @@ export async function POST(request) {
   }
 
   const percent = tier.mode === "subscription" ? firstMonthPercent(offer.local, offer.responder) : 0;
-  let planRef = { priceId: PRICE_ENV[tier.id] ? process.env[PRICE_ENV[tier.id]] || "" : "", productId: "" };
+  let planRef = {
+    priceId: PRICE_ENV[tier.id] ? process.env[PRICE_ENV[tier.id]] || "" : "",
+    productId: "",
+    waiveLaunchFee: promo,
+  };
   let couponId = "";
   if (percent > 0) {
     try {
@@ -731,16 +737,18 @@ export async function POST(request) {
       mode: tier.mode,
       customer: customer.id,
       client_reference_id: `${tier.id}:${companyName}`.slice(0, 200),
-      success_url: `${origin}/onboarding.html?success=1&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${origin}/onboarding.html?canceled=1&tier=${encodeURIComponent(tierKey)}`,
+      success_url: `${origin}/onboarding.html?success=1${promo ? "&promo=tier4-setup" : ""}&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/onboarding.html?canceled=1&tier=${encodeURIComponent(promo ? "tier4" : tierKey)}${promo ? "&promo=tier4-setup" : ""}`,
       billing_address_collection: "required",
       allow_promotion_codes: couponId ? "false" : "true",
       "custom_text[submit][message]":
-        tier.mode === "subscription"
-          ? couponId
-            ? `Today you pay the $200 Launch Fee plus ${totals.discountLabel}. Next month the plan returns to its full price. The launch fee is not discounted.`
-            : "Today you pay the $200 Launch Fee plus the first month of your plan."
-          : "Today you pay the $200 Launch Fee plus two years of your chosen tier. This buyout is not discounted.",
+        tier.mode !== "subscription"
+          ? "Today you pay the $200 Launch Fee plus two years of your chosen tier. This buyout is not discounted."
+          : promo
+            ? "Today you pay $44. The $200 setup fee is waived for this offer. Next month is $44 unless you cancel."
+            : couponId
+              ? `Today you pay the $200 Launch Fee plus ${totals.discountLabel}. Next month the plan returns to its full price. The launch fee is not discounted.`
+              : "Today you pay the $200 Launch Fee plus the first month of your plan.",
       ...buildLineItemParams(tier, addOnIds, planRef),
       ...(couponId ? { "discounts[0][coupon]": couponId } : {}),
       ...metadataParams("metadata", metadata),

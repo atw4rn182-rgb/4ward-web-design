@@ -836,6 +836,12 @@ check("Tier 4 upfront buyout stays $1,256 with no discount", tier4BuyoutMath.due
 const tier4 = await callCheckout({ tier: "tier4", addOns: ["admin_dashboard", "performance_reports"], offer: "" });
 const tier4Session = stripe.sessions.get(tier4.body.sessionId);
 check("Tier 4 monthly checkout is $44 + reports + $200, without the dashboard", tier4.status === 200 && tier4Session && tier4Session.amount_total === 4400 + 2000 + 20000 && tier4Session.metadata.tier === "tier4" && tier4Session.metadata.website_languages === "en-es" && tier4Session.metadata.admin_dashboard_requested === "no");
+const tier4Promo = await callCheckout({ tier: "tier4", addOns: [], promo: "tier4-setup" });
+const tier4PromoSession = stripe.sessions.get(tier4Promo.body.sessionId);
+check("Tier 4 promo checkout is $44 with the setup fee waived", tier4Promo.status === 200 && tier4PromoSession && tier4PromoSession.amount_total === 4400 && tier4PromoSession.metadata.promo === "tier4-setup" && tier4PromoSession.metadata.launch_fee_cents === "0" && !tier4PromoSession._params["line_items[1][quantity]"]);
+const tier4PromoIgnored = await callCheckout({ tier: "tier2", addOns: [], promo: "tier4-setup" });
+const tier4PromoIgnoredSession = stripe.sessions.get(tier4PromoIgnored.body.sessionId);
+check("The setup waiver does not apply to Tier 2", tier4PromoIgnored.status === 200 && tier4PromoIgnoredSession && tier4PromoIgnoredSession.amount_total === 22500 + 20000 && !tier4PromoIgnoredSession.metadata.promo);
 const tier4Buyout = await callCheckout({ tier: "buyout-tier4", addOns: ["admin_dashboard"], offer: "both", businessAddress: "100 Main St, Carlsbad, NM 88220", addressAttested: "yes", serviceBranch: "U.S. Air Force" });
 const tier4BuyoutSession = stripe.sessions.get(tier4Buyout.body.sessionId);
 check("Tier 4 buyout checkout is $1,056 + $200 and ignores the first-month offer", tier4Buyout.status === 200 && tier4BuyoutSession && tier4BuyoutSession.amount_total === 105600 + 20000 && tier4BuyoutSession.mode === "payment" && !tier4BuyoutSession._params["discounts[0][coupon]"]);
