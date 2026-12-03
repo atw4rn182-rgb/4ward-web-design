@@ -18,18 +18,23 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=color2" />
+  <link rel="stylesheet" href="/styles.css?v=promo1" />
   <link rel="icon" href="/assets/favicon.png?v=5" type="image/png" sizes="64x64" />
 </head>
 <body class="home-premium">
   <a class="skip-link" href="#offer">Skip to offer</a>
   <header class="site-header" id="top">
     <div class="container header-inner">
-      <a class="brand" href="/" aria-label="4Ward Web Designs, LLC home">
-        <img src="/assets/4ward-logo-header.png?v=5" alt="4Ward Web Design" width="210" height="36" />
+      <a class="brand promo-home" href="https://www.4wardwebdesign.com/" aria-label="Back to Full Website">
+        <img src="/assets/4ward-logo-header.png?v=5" alt="" width="42" height="42" />
+        <span>Back to Full Website</span>
       </a>
       <div class="header-tools">
-        <a class="btn btn-accent btn-sm header-cta" href="/onboarding.html?promo=tier4-setup">Get this offer</a>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+          <span class="lang-sep" aria-hidden="true">|</span>
+          <button type="button" data-set-lang="es" aria-pressed="false">ES</button>
+        </div>
       </div>
     </div>
   </header>
@@ -49,7 +54,6 @@
         </ul>
         <div class="example-actions">
           <a class="btn btn-accent" href="/onboarding.html?promo=tier4-setup">Start the $44 offer</a>
-          <a class="btn btn-outline" href="https://www.4wardwebdesign.com/">Back to Main Website</a>
         </div>
         <div class="example-grid" style="margin-top: 1.5rem;">
           <article class="example-card">
@@ -91,5 +95,6 @@
   <script>
     document.getElementById("year").textContent = String(new Date().getFullYear());
   </script>
+  <script src="/i18n.js?v=promo1" type="module"></script>
 </body>
 </html>

@@ -6065,4 +6065,28 @@ body.home-premium .is-metal-paused::after {
   }
 }
 
+.promo-home {
+  gap: 0.45rem;
+  max-width: calc(100% - 7.5rem);
+  color: #1a2428;
+  font-weight: 700;
+}
+
+.promo-home img {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+}
+
+.promo-home span {
+  font-size: 0.92rem;
+  line-height: 1.15;
+}
+
+@media (max-width: 640px) {
+  .promo-home span {
+    font-size: 0.78rem;
+  }
+}
+
 
