@@ -606,6 +606,7 @@
     const logoPayload = await readLogoBase64().catch(() => null);
     const payload = {
       tier: tierSelect.value,
+      promo: promoCode,
       companyName: companyLabelFromInfo(companyInformation),
       contactName: data.get("name") || "",
       email: data.get("email") || "",
@@ -780,6 +781,9 @@
       progress.hidden = true;
       successPanel.hidden = false;
       sessionStorage.removeItem(STORAGE_KEY);
+      if (params.get("promo") === "tier4-setup" && typeof window.gtag === "function") {
+        window.gtag("event", "promo_checkout_paid", { promo_id: "tier4-setup" });
+      }
       return true;
     }
     if (params.get("canceled") === "1") {
@@ -812,8 +816,13 @@
   if (offerAddress && storedOffer && storedOffer.address) offerAddress.value = storedOffer.address;
   if (offerAttest && storedOffer && storedOffer.attested) offerAttest.checked = true;
   if (offerService && storedOffer && storedOffer.service) offerService.value = storedOffer.service;
+  const promoCode = params.get("promo") === "tier4-setup" ? "tier4-setup" : "";
   const tierParam = params.get("tier");
-  if (tierParam && initialTier[tierParam]) {
+  if (promoCode && tierSelect) {
+    tierSelect.value = "tier4";
+    const tierField = tierSelect.closest(".form-row");
+    if (tierField) tierField.hidden = true;
+  } else if (tierParam && initialTier[tierParam]) {
     tierSelect.value = initialTier[tierParam];
   } else if (saved.chosenTier && TIERS[saved.chosenTier]) {
     tierSelect.value = saved.chosenTier;
