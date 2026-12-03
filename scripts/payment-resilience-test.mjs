@@ -271,7 +271,8 @@ function lineAmount(params, index) {
 
 function lineProduct(params, index) {
   const priceId = params[`line_items[${index}][price]`];
-  return priceId && TEST_PRICES[priceId] ? TEST_PRICES[priceId].product : "";
+  if (priceId && TEST_PRICES[priceId]) return TEST_PRICES[priceId].product;
+  return params[`line_items[${index}][price_data][product]`] || "";
 }
 
 function lineItemsTotal(params) {
@@ -315,6 +316,22 @@ async function fakeStripe(url, init) {
   if (method === "GET" && url.pathname.startsWith("/v1/coupons/")) {
     const coupon = TEST_COUPONS[decodeURIComponent(url.pathname.split("/").pop())];
     return coupon ? json(200, coupon) : json(404, { error: { message: "missing coupon" } });
+  }
+  if (method === "POST" && url.pathname === "/v1/products") {
+    stripe.counter += 1;
+    return json(200, { id: `prod_created_${stripe.counter}`, name: params.name });
+  }
+  if (method === "POST" && url.pathname === "/v1/coupons") {
+    stripe.counter += 1;
+    const id = `coupon_created_${stripe.counter}`;
+    const coupon = {
+      id,
+      percent_off: Number(params.percent_off),
+      duration: params.duration,
+      applies_to: { products: [params["applies_to[products][0]"]].filter(Boolean) },
+    };
+    TEST_COUPONS[id] = coupon;
+    return json(200, coupon);
   }
   if (method === "POST" && url.pathname === "/v1/customers") {
     stripe.counter += 1;
@@ -743,18 +760,19 @@ for (const sample of cases) {
   const session = stripe.sessions.get(paid.body.sessionId);
   const plan = sequentialRate(sample.tierCents, sample.local, sample.responder);
   const due = plan + sample.addonCents + 20000;
-  const renewal = plan + sample.addonCents;
+  const renewal = sample.tierCents + sample.addonCents;
   const launchIndex = sample.addonCents > 0 ? 2 : 1;
+  const coupon = TEST_COUPONS[session && session._params["discounts[0][coupon]"] || ""] || null;
   check(`${sample.name} preview matches Stripe checkout`, shown.status === 200 && shown.body.dueTodayCents === due && session && session.amount_total === due, `preview=${shown.body.dueTodayCents} stripe=${session && session.amount_total} expected=${due}`);
-  check(`${sample.name} renews at the discounted price without a coupon`, session && !session._params["discounts[0][coupon]"] && session._params["discounts[0][coupon]"] !== "coupon_attacker" && !session._params["line_items[0][price]"] && lineAmount(session._params, 0) === plan && session._params["line_items[0][price_data][recurring][interval]"] === "month");
-  check(`${sample.name} launch fee stays $200 and the monthly rate continues`, session && lineAmount(session._params, launchIndex) === 20000 && shown.body.renewalCents === renewal && shown.body.launchFeeCents === 20000);
+  check(`${sample.name} first month is discounted and month two is full price`, session && coupon && coupon.duration === "once" && coupon.percent_off === (sample.local && sample.responder ? 28 : sample.local ? 10 : 20) && session._params["discounts[0][coupon]"] !== "coupon_attacker" && lineAmount(session._params, 0) === sample.tierCents && session._params["line_items[0][price_data][recurring][interval]"] !== "once");
+  check(`${sample.name} launch fee stays $200 and month two is the full price`, session && lineAmount(session._params, launchIndex) === 20000 && shown.body.renewalCents === renewal && shown.body.launchFeeCents === 20000);
 }
 const missing = await callCheckout({ offer: "both", businessAddress: "", addressAttested: "no", serviceBranch: " ", percent: 30, coupon: "coupon_test_30" });
 const missingSession = stripe.sessions.get(missing.body.sessionId);
 check("missing eligibility details leave the full price and no coupon", missing.status === 200 && missingSession && missingSession.amount_total === 22500 + 2000 + 20000 && !missingSession._params["discounts[0][coupon]"], `amount=${missingSession && missingSession.amount_total}`);
 const partial = await callCheckout({ offer: "both", businessAddress: "100 Main St, Carlsbad, NM 88220", addressAttested: "yes", serviceBranch: "", percent: 30 });
 const partialSession = stripe.sessions.get(partial.body.sessionId);
-check("an incomplete combined offer applies only the eligible 10%", partial.status === 200 && partialSession && !partialSession._params["discounts[0][coupon]"] && partialSession.amount_total === 20250 + 2000 + 20000 && lineAmount(partialSession._params, 0) === 20250);
+check("an incomplete combined offer applies only the eligible 10%", partial.status === 200 && partialSession && partialSession.amount_total === 20250 + 2000 + 20000 && lineAmount(partialSession._params, 0) === 22500 && (TEST_COUPONS[partialSession._params["discounts[0][coupon]"]] || {}).percent_off === 10);
 const sessionsBeforeReject = stripe.calls.filter((call) => call.path === "/v1/checkout/sessions").length;
 db.customers.push({ id: "cus_active_existing", company_name: "Existing Co", email: "existing-sub@example.com", status: "active", created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
 const rejected = await callCheckout({ email: "existing-sub@example.com", offer: "local", businessAddress: "100 Main St, Carlsbad, NM 88220", addressAttested: "yes", serviceBranch: "" });
@@ -778,7 +796,7 @@ db.payments.push({ id: "pay_abandoned", customer_id: "cus_abandoned", status: "c
 stripe.subscriptionsByEmail["abandoned@example.com"] = { customerId: "cus_stripe_abandoned", status: "" };
 const abandoned = await callCheckout({ email: "abandoned@example.com", tier: "tier1", addOns: [], offer: "local", businessAddress: "100 Main St, Carlsbad, NM 88220", addressAttested: "yes" });
 const abandonedSession = stripe.sessions.get(abandoned.body.sessionId);
-check("an abandoned checkout with no subscription can use the offer", abandoned.status === 200 && abandonedSession && abandonedSession.amount_total === 8910 + 20000 && !abandonedSession._params["discounts[0][coupon]"] && lineAmount(abandonedSession._params, 0) === 8910);
+check("an abandoned checkout with no subscription can use the offer", abandoned.status === 200 && abandonedSession && abandonedSession.amount_total === 8910 + 20000 && lineAmount(abandonedSession._params, 0) === 9900 && (TEST_COUPONS[abandonedSession._params["discounts[0][coupon]"]] || {}).percent_off === 10);
 const stripeWrites = () => stripe.calls.filter((call) => call.method === "POST" && (call.path === "/v1/customers" || call.path === "/v1/checkout/sessions")).length;
 const writesBeforeTruncated = stripeWrites();
 stripe.truncateEmail = "truncated-history@example.com";
@@ -789,12 +807,12 @@ delete process.env.STRIPE_COUPON_FIRST_MONTH_20;
 delete process.env.STRIPE_PRICE_TIER1;
 const missingCatalog = await callCheckout({ tier: "tier1", addOns: [], offer: "local", businessAddress: "100 Main St, Carlsbad, NM 88220", addressAttested: "yes", serviceBranch: "" });
 const missingCatalogSession = stripe.sessions.get(missingCatalog.body.sessionId);
-check("a discounted checkout works without a catalog price or coupon", missingCatalog.status === 200 && missingCatalogSession && missingCatalogSession.amount_total === 8910 + 20000 && lineAmount(missingCatalogSession._params, 0) === 8910 && !missingCatalogSession._params["discounts[0][coupon]"]);
+check("a discounted checkout works without a catalog price", missingCatalog.status === 200 && missingCatalogSession && missingCatalogSession.amount_total === 8910 + 20000 && lineAmount(missingCatalogSession._params, 0) === 9900 && (TEST_COUPONS[missingCatalogSession._params["discounts[0][coupon]"]] || {}).duration === "once");
 process.env.STRIPE_PRICE_TIER1 = "price_test_tier1";
 process.env.STRIPE_COUPON_FIRST_MONTH_10 = "coupon_test_broad";
 const unsafe = await callCheckout({ tier: "tier2", addOns: [], offer: "local", businessAddress: "100 Main St, Carlsbad, NM 88220", addressAttested: "yes" });
 const unsafeSession = stripe.sessions.get(unsafe.body.sessionId);
-check("an old coupon is not applied to the discounted monthly price", unsafe.status === 200 && unsafeSession && !unsafeSession._params["discounts[0][coupon]"] && lineAmount(unsafeSession._params, 0) === 20250 && unsafeSession.amount_total === 20250 + 20000);
+check("an old coupon is not applied to the discounted monthly price", unsafe.status === 200 && unsafeSession && unsafeSession._params["discounts[0][coupon]"] !== "coupon_test_broad" && lineAmount(unsafeSession._params, 0) === 22500 && unsafeSession.amount_total === 20250 + 20000);
 const tier2Included = await callCheckout({ tier: "tier2", addOns: ["admin_dashboard", "performance_reports"] });
 const tier2IncludedSession = stripe.sessions.get(tier2Included.body.sessionId);
 check("Tier 2 checkout includes the dashboard and does not add $50", tier2Included.status === 200 && tier2IncludedSession && tier2IncludedSession.amount_total === 22500 + 2000 + 20000 && tier2IncludedSession.metadata.admin_dashboard_requested === "yes" && lineAmount(tier2IncludedSession._params, 0) === 22500 && lineAmount(tier2IncludedSession._params, 1) === 2000);
@@ -811,7 +829,7 @@ check("buy-out keeps the full prepaid price and the $200 launch fee", buyout.sta
 
 const pricing = await import("../lib/pricing/first-month-offer.js");
 const tier4Preview = pricing.checkoutTotals({ tierCents: 4400, local: true, responder: true, mode: "subscription" });
-check("Tier 4 with both discounts is $31.68, not a flat 30% off", tier4Preview.discountedTier === 3168 && tier4Preview.dueToday === 23168 && tier4Preview.renewal === 3168 && tier4Preview.launchFeeCents === 20000);
+check("Tier 4 with both discounts is $31.68, not a flat 30% off", tier4Preview.discountedTier === 3168 && tier4Preview.dueToday === 23168 && tier4Preview.renewal === 4400 && tier4Preview.launchFeeCents === 20000);
 const tier4BuyoutMath = pricing.checkoutTotals({ tierCents: 4400 * 24, local: true, responder: true, mode: "payment" });
 check("Tier 4 upfront buyout stays $1,256 with no discount", tier4BuyoutMath.dueToday === 4400 * 24 + 20000 && tier4BuyoutMath.discountPercent === 0);
 
@@ -828,7 +846,7 @@ const tier4OneSession = stripe.sessions.get(tier4OneLanguage.body.sessionId);
 check("A single-language choice is stored as Spanish", tier4OneLanguage.status === 200 && tier4OneSession && tier4OneSession.metadata.website_languages === "es");
 const tier4Offer = await callCheckout({ tier: "tier4", addOns: [], offer: "both", businessAddress: "100 Main St, Carlsbad, NM 88220", addressAttested: "yes", serviceBranch: "U.S. Air Force" });
 const tier4OfferSession = stripe.sessions.get(tier4Offer.body.sessionId);
-check("Tier 4 discounted checkout is $31.68 plus the $200 setup fee", tier4Offer.status === 200 && tier4OfferSession && tier4OfferSession.amount_total === 3168 + 20000 && lineAmount(tier4OfferSession._params, 0) === 3168 && lineAmount(tier4OfferSession._params, 1) === 20000 && tier4OfferSession._params["line_items[0][price_data][recurring][interval]"] === "month" && tier4OfferSession.metadata.tier === "tier4" && tier4OfferSession.metadata.admin_dashboard_requested === "no" && tier4OfferSession._params.cancel_url.includes("tier=tier4") && !tier4OfferSession._params["discounts[0][coupon]"]);
+check("Tier 4 discounted checkout is $31.68 plus the $200 setup fee", tier4Offer.status === 200 && tier4OfferSession && tier4OfferSession.amount_total === 3168 + 20000 && lineAmount(tier4OfferSession._params, 0) === 4400 && lineAmount(tier4OfferSession._params, 1) === 20000 && (TEST_COUPONS[tier4OfferSession._params["discounts[0][coupon]"]] || {}).percent_off === 28 && tier4OfferSession.metadata.tier === "tier4" && tier4OfferSession.metadata.admin_dashboard_requested === "no" && tier4OfferSession._params.cancel_url.includes("tier=tier4"));
 const consultation = await import("../lib/consultations/validate.js");
 const flyerConsult = consultation.validateConsultation({
   businessName: "Flyer Co",

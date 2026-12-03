@@ -24,6 +24,7 @@ import {
 import { checkRateLimit, clientIp } from "@/lib/api/rate-limit";
 import {
   checkoutTotals,
+  firstMonthPercent,
   resolveFirstMonthOffer,
   RECORDED_SUBSCRIBER_STATUSES,
   subscriptionBlocksOffer,
@@ -157,6 +158,35 @@ function encodeForm(params) {
   return body;
 }
 
+async function oneTimePlanCoupon(secret, tier, percent) {
+  const priceEnvKey = PRICE_ENV[tier.id];
+  const catalogPriceId = priceEnvKey ? process.env[priceEnvKey] : "";
+  let productId = "";
+  if (catalogPriceId) {
+    try {
+      const price = await stripeGet(secret, `/prices/${encodeURIComponent(catalogPriceId)}`);
+      productId = typeof price.product === "string" ? price.product : "";
+    } catch {
+      productId = "";
+    }
+  }
+  if (!productId) {
+    const product = await stripeRequest(secret, "/products", {
+      name: tier.name,
+      "metadata[tier]": tier.id,
+      "metadata[kind]": "plan",
+    });
+    productId = product.id;
+  }
+  const coupon = await stripeRequest(secret, "/coupons", {
+    percent_off: String(percent),
+    duration: "once",
+    name: `First month ${percent}% off`.slice(0, 40),
+    "applies_to[products][0]": productId,
+  });
+  return { couponId: coupon.id, productId, priceId: productId && catalogPriceId ? catalogPriceId : "" };
+}
+
 async function stripeGet(secret, path) {
   const response = await fetch(`https://api.stripe.com/v1${path}`, {
     headers: { Authorization: `Bearer ${secret}` },
@@ -258,28 +288,33 @@ function launchFeeLineItem(index) {
   };
 }
 
-function buildLineItemParams(tier, addOnIds, totals) {
-  const priceEnvKey = PRICE_ENV[tier.id];
-  const priceId = priceEnvKey ? process.env[priceEnvKey] : null;
-  const discounted = Boolean(totals && totals.discountCents > 0);
-  const planCents = discounted ? totals.discountedTier : tier.amount;
+function buildLineItemParams(tier, addOnIds, planRef) {
+  const priceId = planRef && planRef.priceId;
+  const productId = planRef && planRef.productId;
   let items;
 
-  if (tier.mode === "subscription" && priceId && !discounted) {
+  if (tier.mode === "subscription" && priceId) {
     items = {
       "line_items[0][price]": priceId,
       "line_items[0][quantity]": 1,
+    };
+  } else if (tier.mode === "subscription" && productId) {
+    items = {
+      "line_items[0][quantity]": 1,
+      "line_items[0][price_data][currency]": "usd",
+      "line_items[0][price_data][unit_amount]": tier.amount,
+      "line_items[0][price_data][recurring][interval]": "month",
+      "line_items[0][price_data][product]": productId,
     };
   } else if (tier.mode === "subscription") {
     items = {
       "line_items[0][quantity]": 1,
       "line_items[0][price_data][currency]": "usd",
-      "line_items[0][price_data][unit_amount]": planCents,
+      "line_items[0][price_data][unit_amount]": tier.amount,
       "line_items[0][price_data][recurring][interval]": "month",
       "line_items[0][price_data][product_data][name]": tier.name,
-      "line_items[0][price_data][product_data][description]": discounted
-        ? `${totals.discountLabel}. This monthly rate continues until the subscription is canceled. The $200 launch fee is not discounted.`
-        : `Due today with the $200 Launch Fee. Then $${Math.round(planCents / 100)}/month until canceled.`,
+      "line_items[0][price_data][product_data][description]":
+        `Due today with the $200 Launch Fee. Then $${Math.round(tier.amount / 100)}/month until canceled.`,
       "line_items[0][price_data][product_data][metadata][tier]": tier.id,
       "line_items[0][price_data][product_data][metadata][kind]": "plan",
     };
@@ -606,7 +641,7 @@ export async function POST(request) {
       ? "yes"
       : "no",
     admin_dashboard_requested: dashboardIncluded(tier) || addOnIds.includes("admin_dashboard") ? "yes" : "no",
-    recurring_plan_cents: String(totals.discountedTier),
+    recurring_plan_cents: String(tier.amount),
     domain_preferred: domainPreferred,
     domain_second_choice: domainSecondChoice || "",
     domain_third_choice: domainThirdChoice || "",
@@ -669,6 +704,21 @@ export async function POST(request) {
     );
   }
 
+  const percent = tier.mode === "subscription" ? firstMonthPercent(offer.local, offer.responder) : 0;
+  let planRef = { priceId: PRICE_ENV[tier.id] ? process.env[PRICE_ENV[tier.id]] || "" : "", productId: "" };
+  let couponId = "";
+  if (percent > 0) {
+    try {
+      const coupon = await oneTimePlanCoupon(secret, tier, percent);
+      couponId = coupon.couponId;
+      planRef = { priceId: coupon.priceId, productId: coupon.productId };
+    } catch {
+      return json(503, {
+        error: "The first-month discount could not be applied. Checkout was not started.",
+      });
+    }
+  }
+
   try {
     const customer = await stripeRequest(secret, "/customers", {
       email,
@@ -684,14 +734,15 @@ export async function POST(request) {
       success_url: `${origin}/onboarding.html?success=1&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/onboarding.html?canceled=1&tier=${encodeURIComponent(tierKey)}`,
       billing_address_collection: "required",
-      allow_promotion_codes: totals.discountCents > 0 ? "false" : "true",
+      allow_promotion_codes: couponId ? "false" : "true",
       "custom_text[submit][message]":
         tier.mode === "subscription"
-          ? totals.discountCents > 0
-            ? `Today you pay the $200 Launch Fee plus ${totals.discountLabel}. That monthly rate continues until you cancel. The launch fee is not discounted.`
+          ? couponId
+            ? `Today you pay the $200 Launch Fee plus ${totals.discountLabel}. Next month the plan returns to its full price. The launch fee is not discounted.`
             : "Today you pay the $200 Launch Fee plus the first month of your plan."
           : "Today you pay the $200 Launch Fee plus two years of your chosen tier. This buyout is not discounted.",
-      ...buildLineItemParams(tier, addOnIds, totals),
+      ...buildLineItemParams(tier, addOnIds, planRef),
+      ...(couponId ? { "discounts[0][coupon]": couponId } : {}),
       ...metadataParams("metadata", metadata),
     };
 
