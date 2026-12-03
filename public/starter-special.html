@@ -19,6 +19,93 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css?v=lang1" />
+  <style>
+    .spot-counter {
+      margin: 0 auto 1.35rem;
+      max-width: 42rem;
+      text-align: center;
+    }
+    .spot-kicker,
+    .spot-headline {
+      margin: 0;
+      font-family: Outfit, Figtree, sans-serif;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .spot-kicker {
+      color: #c4782a;
+      font-size: clamp(0.78rem, 2.4vw, 0.95rem);
+    }
+    .spot-reels {
+      display: inline-flex;
+      justify-content: center;
+      gap: 0.12em;
+      margin: 0.45rem 0 0.35rem;
+      font-family: Outfit, sans-serif;
+      font-size: clamp(3.5rem, 16vw, 6.4rem);
+      font-weight: 800;
+      line-height: 1;
+    }
+    .spot-digit {
+      position: relative;
+      width: 0.78em;
+      height: 1.12em;
+      overflow: hidden;
+      border-radius: 0.14em;
+      background: linear-gradient(180deg, #2a2118 0%, #120e0b 48%, #1c1612 100%);
+      box-shadow:
+        0 0 0 1px #8f6840,
+        0 0 18px rgba(214, 168, 92, 0.45),
+        inset 0 1px 0 rgba(255, 236, 196, 0.35);
+    }
+    .spot-digit::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(115deg, transparent 35%, rgba(255, 244, 214, 0.28) 50%, transparent 65%);
+      background-size: 220% 100%;
+      animation: spot-digit-shine 3.8s ease-in-out infinite;
+      pointer-events: none;
+    }
+    .spot-reel-strip {
+      display: flex;
+      flex-direction: column;
+      transform: translateY(0);
+    }
+    .spot-counter.is-rolling .spot-reel-strip {
+      transition: transform 0.85s cubic-bezier(0.16, 0.84, 0.24, 1);
+    }
+    .spot-reel-strip span {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 1.12em;
+      color: #f8e7c4;
+      text-shadow: 0 0 12px rgba(246, 214, 140, 0.85);
+    }
+    .spot-headline {
+      color: #1a2428;
+      font-size: clamp(1.2rem, 4.4vw, 2rem);
+      letter-spacing: 0.04em;
+      line-height: 1.15;
+    }
+    .spot-note {
+      margin: 0.45rem auto 0;
+      max-width: 38rem;
+      color: #4a5960;
+      font-size: 0.98rem;
+      line-height: 1.45;
+    }
+    @keyframes spot-digit-shine {
+      0%, 62% { background-position: 140% 0; }
+      100% { background-position: -40% 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .spot-digit::after,
+      .spot-counter.is-rolling .spot-reel-strip { animation: none; transition: none; }
+    }
+  </style>
   <link rel="icon" href="/assets/favicon.png?v=5" type="image/png" sizes="64x64" />
 </head>
 <body class="home-premium">
@@ -42,7 +129,12 @@
     <section class="section" id="offer" style="padding-top: calc(var(--header-h) + 1.5rem);">
       <div class="container">
         <header class="section-intro">
-          <p class="eyebrow" id="promo-spots" hidden></p>
+          <div class="spot-counter" id="promo-counter" hidden>
+            <p class="spot-kicker" id="promo-limit-label">LIMITED PROMOTIONAL OFFER</p>
+            <div class="spot-reels" id="promo-reels" aria-hidden="true"></div>
+            <p class="spot-headline" id="promo-spot-headline"></p>
+            <p class="spot-note" id="promo-spot-note"></p>
+          </div>
           <p class="eyebrow" id="promo-kicker">Exclusive QR offer — save $200 on website setup!</p>
           <h1>Get Your Business Online for Just $44/Month</h1>
           <p class="section-lead">A professional, one-page digital flyer website for your small business. Perfect for restaurants, food trucks, coffee shops, hair salons, barbershops, and other local businesses that want a simple, affordable online presence. Your website can feature an interactive food or drink menu, or an interactive services section, depending on your business, along with your photos, hours, and contact information.<br><br><span id="promo-price">Pay $44 today, then $44 each month. The normal $200 setup fee is waived — your promotional setup fee is $0. Billing continues monthly until you cancel. Cancel before your next renewal to avoid future charges.</span></p>
@@ -96,23 +188,79 @@
   <script>
     document.getElementById("year").textContent = String(new Date().getFullYear());
   </script>
-  <script src="/i18n.js?v=offer2" type="module"></script>
+  <script src="/i18n.js?v=offer3" type="module"></script>
   <script>
+    function setText(id, value) {
+      if (!value) return;
+      var node = document.getElementById(id);
+      if (node) node.textContent = value;
+    }
+    function renderSpotCounter(quote) {
+      var box = document.getElementById("promo-counter");
+      var reels = document.getElementById("promo-reels");
+      if (!box || !reels || !quote) return;
+      var remaining = quote.spotsRemaining;
+      var soldOut = quote.phase === "sold_out" || remaining === 0;
+      var showOffer = quote.phase === "active" && quote.discountPercent > 0 && typeof remaining === "number" && remaining > 0;
+      if (!showOffer && !soldOut) {
+        box.hidden = true;
+        return;
+      }
+      var count = soldOut ? 0 : remaining;
+      var text = String(Math.max(0, Math.min(count, 999))).padStart(count > 99 ? 3 : 2, "0");
+      var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      reels.textContent = "";
+      box.classList.remove("is-rolling");
+      for (var i = 0; i < text.length; i += 1) {
+        var digit = Number(text.charAt(i));
+        var windowEl = document.createElement("span");
+        windowEl.className = "spot-digit";
+        var strip = document.createElement("span");
+        strip.className = "spot-reel-strip";
+        for (var n = 0; n <= 9; n += 1) {
+          var cell = document.createElement("span");
+          cell.textContent = String(n);
+          strip.appendChild(cell);
+        }
+        var start = reduce ? digit : soldOut ? 9 : 0;
+        strip.style.transform = "translateY(" + (start * -10) + "%)";
+        windowEl.appendChild(strip);
+        reels.appendChild(windowEl);
+        strip.dataset.digit = String(digit);
+      }
+      box.hidden = false;
+      if (soldOut) {
+        setText("promo-limit-label", "PROMOTION SOLD OUT");
+        setText("promo-spot-headline", "PROMOTION SOLD OUT");
+        setText("promo-spot-note", "The discounted setup fee is no longer available. Regular pricing is $200 setup plus $44 for the first month ($244 upfront), then $44/month.");
+      } else if (count === 1) {
+        setText("promo-limit-label", "LIMITED PROMOTIONAL OFFER");
+        setText("promo-spot-headline", "ONLY 1 DISCOUNTED SPOT LEFT!");
+        setText("promo-spot-note", "Once this spot is claimed, the promotional discount is gone and the regular $200 setup fee returns.");
+      } else {
+        setText("promo-limit-label", "LIMITED PROMOTIONAL OFFER");
+        setText("promo-spot-headline", "ONLY " + count + " DISCOUNTED SPOTS LEFT!");
+        setText("promo-spot-note", "Once these spots are claimed, the promotional discount is gone and the regular $200 setup fee returns.");
+      }
+      if (!reduce) {
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            box.classList.add("is-rolling");
+            reels.querySelectorAll(".spot-reel-strip").forEach(function (strip) {
+              strip.style.transform = "translateY(" + (Number(strip.dataset.digit) * -10) + "%)";
+            });
+          });
+        });
+      }
+    }
+    window.renderSpotCounter = renderSpotCounter;
     fetch("/api/tier4-promo", { cache: "no-store" })
       .then(function (response) { return response.ok ? response.json() : null; })
       .then(function (quote) {
-        var copy = quote && quote.copy;
+        if (!quote) return;
+        renderSpotCounter(quote);
+        var copy = quote.copy;
         if (!copy) return;
-        function setText(id, value) {
-          if (!value) return;
-          var node = document.getElementById(id);
-          if (node) node.textContent = value;
-        }
-        var spots = document.getElementById("promo-spots");
-        if (copy.spots && spots) {
-          spots.hidden = false;
-          spots.textContent = copy.spots;
-        }
         setText("promo-kicker", copy.kicker);
         setText("promo-price", copy.price);
         setText("promo-due", copy.due);
