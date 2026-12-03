@@ -302,7 +302,7 @@ const PATTERNS = [
   [/^Due today (\$[\d,]+(?:\.\d{2})?)$/, "Hoy se paga $1"],
   [/^Then (\$[\d,]+(?:\.\d{2})?) each month$/, "Después, $1 cada mes"],
   [/^\$(\d+(?:\.\d{2})?) due today$/, "$1 hoy"],
-  [/^Setup fee: \$(\d+(?:\.\d{2})?)$/, "Tarifa de configuración: $$1"],
+  [/^Setup fee: \$(\d+(?:\.\d{2})?)$/, "Tarifa de configuración: $$$1"],
   [/^Pay \$(\d+(?:\.\d{2})?) today, then \$44 each month\. The normal \$200 setup fee is discounted to \$(\d+(?:\.\d{2})?)\. Billing continues monthly until you cancel\. Cancel before your next renewal to avoid future charges\.$/, "Pague $1 hoy y después $$44 cada mes. La tarifa normal de configuración de $$200 queda en $2. El cobro mensual continúa hasta que cancele. Cancele antes de su próxima renovación para evitar cargos futuros."],
 ];
 
