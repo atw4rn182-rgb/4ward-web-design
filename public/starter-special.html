@@ -137,12 +137,12 @@
           </div>
           <p class="eyebrow" id="promo-kicker">Exclusive QR offer — save $200 on website setup!</p>
           <h1>Get Your Business Online for Just $44/Month</h1>
-          <p class="section-lead">A professional, one-page digital flyer website for your small business. Perfect for restaurants, food trucks, coffee shops, hair salons, barbershops, and other local businesses that want a simple, affordable online presence. Your website can feature an interactive food or drink menu, or an interactive services section, depending on your business, along with your photos, hours, and contact information.<br><br><span id="promo-price">Pay $44 today, then $44 each month. The normal $200 setup fee is waived — your promotional setup fee is $0. Billing continues monthly until you cancel. Cancel before your next renewal to avoid future charges.</span></p>
+          <p class="section-lead">A professional, one-page digital flyer website for your small business. Perfect for restaurants, food trucks, coffee shops, hair salons, barbershops, and other local businesses that want a simple, affordable online presence. Your website can feature an interactive food or drink menu, or an interactive services section, depending on your business, along with your photos, hours, and contact information.<br><br><span id="promo-price">Pay $244 today, then $44 each month. The setup fee is $200. Billing continues monthly until you cancel. Cancel before your next renewal to avoid future charges.</span></p>
         </header>
         <ul class="starter-points">
-          <li id="promo-due">$44 due today</li>
-          <li>$44/month afterward</li>
-          <li id="promo-setup">Setup fee: <s>$200</s> $0</li>
+          <li id="promo-due">$244 due today</li>
+          <li id="promo-monthly">$44/month afterward</li>
+          <li id="promo-setup">Setup fee: $200</li>
           <li>One-page digital flyer</li>
         </ul>
         <div class="example-actions">
@@ -188,7 +188,7 @@
   <script>
     document.getElementById("year").textContent = String(new Date().getFullYear());
   </script>
-  <script src="/i18n.js?v=offer4" type="module"></script>
+  <script src="/i18n.js?v=offer5" type="module"></script>
   <script>
     function setText(id, value) {
       if (!value) return;
@@ -254,21 +254,54 @@
       }
     }
     window.renderSpotCounter = renderSpotCounter;
+    window.showQuotePricing = showQuotePricing;
+    function money(cents) {
+      var amount = Number(cents) / 100;
+      return Number.isInteger(amount) ? "$" + amount : "$" + amount.toFixed(2);
+    }
+    var regularPrice = "Pay $244 today, then $44 each month. The setup fee is $200. Billing continues monthly until you cancel. Cancel before your next renewal to avoid future charges.";
+    function showRegularPricing() {
+      setText("promo-price", regularPrice);
+      setText("promo-due", "$244 due today");
+      setText("promo-monthly", "$44/month afterward");
+      setText("promo-setup", "Setup fee: $200");
+    }
+    function showQuotePricing(quote) {
+      var setup = Number(quote && quote.setupFeeCents);
+      var monthly = Number(quote && quote.monthlyCents);
+      if (!quote || quote.phase !== "active" || !Number.isFinite(setup) || !Number.isFinite(monthly) || setup >= 20000) {
+        showRegularPricing();
+        return;
+      }
+      var due = Number.isFinite(Number(quote.firstPaymentCents)) ? Number(quote.firstPaymentCents) : setup + monthly;
+      setText("promo-due", money(due) + " due today");
+      setText("promo-monthly", money(monthly) + "/month afterward");
+      setText("promo-setup", "Setup fee: " + money(setup));
+      if (setup === 0 && monthly === 4400) {
+        setText("promo-price", "Pay $44 today, then $44 each month. The normal $200 setup fee is waived — your promotional setup fee is $0. Billing continues monthly until you cancel. Cancel before your next renewal to avoid future charges.");
+      } else if (monthly === 4400) {
+        setText("promo-price", "Pay " + money(due) + " today, then $44 each month. The normal $200 setup fee is discounted to " + money(setup) + ". Billing continues monthly until you cancel. Cancel before your next renewal to avoid future charges.");
+      } else {
+        setText("promo-price", "Pay " + money(due) + " today, then " + money(monthly) + " each month. The setup fee is " + money(setup) + ".");
+      }
+    }
     fetch("/api/tier4-promo", { cache: "no-store" })
       .then(function (response) { return response.ok ? response.json() : null; })
       .then(function (quote) {
-        if (!quote) return;
+        if (!quote) {
+          showRegularPricing();
+          return;
+        }
         renderSpotCounter(quote);
+        showQuotePricing(quote);
         var copy = quote.copy;
-        if (!copy) return;
-        setText("promo-kicker", copy.kicker);
-        setText("promo-price", copy.price);
-        setText("promo-due", copy.due);
-        setText("promo-setup", copy.setup);
-        setText("promo-cta", copy.button);
+        if (copy) {
+          setText("promo-kicker", copy.kicker);
+          setText("promo-cta", copy.button);
+        }
         if (window.fwdApplyLang) window.fwdApplyLang();
       })
-      .catch(function () {});
+      .catch(function () { showRegularPricing(); });
   </script>
 </body>
 </html>

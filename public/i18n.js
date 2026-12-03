@@ -1,4 +1,4 @@
-import { translateLong, translatePhrase } from "./i18n/messages.mjs?v=offer4";
+import { translateLong, translatePhrase } from "./i18n/messages.mjs?v=offer5";
 
 const STORAGE_KEY = "4ward-lang";
 const originals = new WeakMap();
