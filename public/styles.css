@@ -6066,10 +6066,11 @@ body.home-premium .is-metal-paused::after {
 }
 
 .promo-home {
-  gap: 0.45rem;
-  max-width: calc(100% - 7.5rem);
+  gap: 0.55rem;
+  max-width: none;
   color: #1a2428;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .promo-home img {
@@ -6081,11 +6082,25 @@ body.home-premium .is-metal-paused::after {
 .promo-home span {
   font-size: 0.92rem;
   line-height: 1.15;
+  white-space: nowrap;
+}
+
+@media (min-width: 1180px) {
+  body.home-premium .header-inner:not(:has(.site-nav)) .header-tools {
+    grid-column: 3;
+    justify-self: end;
+  }
 }
 
 @media (max-width: 640px) {
+  .promo-home {
+    max-width: calc(100% - 7.5rem);
+    white-space: normal;
+  }
+
   .promo-home span {
     font-size: 0.78rem;
+    white-space: normal;
   }
 }
 
