@@ -29,6 +29,8 @@ import {
   RECORDED_SUBSCRIBER_STATUSES,
   subscriptionBlocksOffer,
 } from "@/lib/pricing/first-month-offer";
+import { formatUsd } from "@/lib/promotions/tier4-promo.mjs";
+import { reserveTier4Checkout, tier4Op } from "@/lib/promotions/tier4-store";
 
 const TIERS = {
   tier1: {
@@ -274,13 +276,13 @@ async function offerBlockedByHistory(email, secret) {
   return "";
 }
 
-function launchFeeLineItem(index) {
+function launchFeeLineItem(index, cents = LAUNCH_FEE_CENTS) {
   return {
     [`line_items[${index}][quantity]`]: 1,
     [`line_items[${index}][price_data][currency]`]: "usd",
-    [`line_items[${index}][price_data][unit_amount]`]: LAUNCH_FEE_CENTS,
+    [`line_items[${index}][price_data][unit_amount]`]: cents,
     [`line_items[${index}][price_data][product_data][name]`]:
-      "Launch Fee (one-time $200)",
+      cents === LAUNCH_FEE_CENTS ? "Launch Fee (one-time $200)" : `Launch Fee (one-time ${formatUsd(cents)})`,
     [`line_items[${index}][price_data][product_data][description]`]:
       LAUNCH_FEE_DESCRIPTION,
     [`line_items[${index}][price_data][product_data][metadata][kind]`]:
@@ -351,7 +353,9 @@ function buildLineItemParams(tier, addOnIds, planRef) {
   return {
     ...items,
     ...extra,
-    ...(planRef && planRef.waiveLaunchFee ? {} : launchFeeLineItem(index)),
+    ...(planRef && (planRef.waiveLaunchFee || planRef.launchFeeCents === 0)
+      ? {}
+      : launchFeeLineItem(index, planRef && Number.isFinite(planRef.launchFeeCents) ? planRef.launchFeeCents : LAUNCH_FEE_CENTS)),
   };
 }
 
@@ -601,15 +605,39 @@ export async function POST(request) {
     mode: tier.mode,
   });
   const promo = sanitize(body.promo, 40) === "tier4-setup" && tier.id === "tier4" && tier.mode === "subscription";
-  if (offer.local || offer.responder || promo) {
+  let promoHoldId = "";
+  let promoQuote = null;
+  if (promo) {
+    try {
+      const reserved = await reserveTier4Checkout();
+      promoQuote = reserved.quote;
+      promoHoldId = reserved.reserved ? reserved.holdId || "" : "";
+    } catch {
+      return json(503, { error: "The promotion could not be confirmed. Checkout was not started." });
+    }
+  }
+  const releasePromoHold = async () => {
+    if (!promoHoldId) return;
+    const held = promoHoldId;
+    promoHoldId = "";
+    try {
+      await tier4Op("release", { holdId: held });
+    } catch {
+      /* The hold expires on its own if the release cannot be saved. */
+    }
+  };
+  const discountedSetup = Boolean(promoQuote && promoQuote.setupFeeCents < LAUNCH_FEE_CENTS);
+  if (offer.local || offer.responder || discountedSetup) {
     try {
       const blocked = await offerBlockedByHistory(email, secret);
       if (blocked) {
+        await releasePromoHold();
         return json(400, {
           error: "This discount is only for a new subscription. A current or former subscription is already on file for this email.",
         });
       }
     } catch {
+      await releasePromoHold();
       return json(503, {
         error: "The discount could not be confirmed. Checkout was not started.",
       });
@@ -636,7 +664,9 @@ export async function POST(request) {
     logo_name: logoName,
     logo_provided: logoName ? "yes" : "no",
     form_handler: "staticforms",
-    launch_fee_cents: promo ? "0" : String(LAUNCH_FEE_CENTS),
+    launch_fee_cents: promoQuote ? String(promoQuote.setupFeeCents) : String(LAUNCH_FEE_CENTS),
+    promo_hold_id: promoHoldId,
+    promo_discount_percent: promoQuote ? String(promoQuote.discountPercent) : "",
     addons: addOnIds.join(",") || "none",
     performance_reports_requested: addOnIds.includes("performance_reports")
       ? "yes"
@@ -706,11 +736,12 @@ export async function POST(request) {
     );
   }
 
-  const percent = tier.mode === "subscription" ? firstMonthPercent(offer.local, offer.responder) : 0;
+  const percent = promo || tier.mode !== "subscription" ? 0 : firstMonthPercent(offer.local, offer.responder);
   let planRef = {
     priceId: PRICE_ENV[tier.id] ? process.env[PRICE_ENV[tier.id]] || "" : "",
     productId: "",
-    waiveLaunchFee: promo,
+    waiveLaunchFee: Boolean(promoQuote && promoQuote.setupFeeCents === 0),
+    launchFeeCents: promoQuote ? promoQuote.setupFeeCents : undefined,
   };
   let couponId = "";
   if (percent > 0) {
@@ -744,8 +775,10 @@ export async function POST(request) {
       "custom_text[submit][message]":
         tier.mode !== "subscription"
           ? "Today you pay the $200 Launch Fee plus two years of your chosen tier. This buyout is not discounted."
-          : promo
+          : promoQuote && promoQuote.setupFeeCents === 0
             ? "Today you pay $44. The $200 setup fee is waived for this offer. Next month is $44 unless you cancel."
+            : promoQuote && promoQuote.setupFeeCents < LAUNCH_FEE_CENTS
+              ? `Today you pay ${formatUsd(promoQuote.firstPaymentCents)}. The setup fee is ${formatUsd(promoQuote.setupFeeCents)}. Next month is $44 unless you cancel.`
             : couponId
               ? `Today you pay the $200 Launch Fee plus ${totals.discountLabel}. Next month the plan returns to its full price. The launch fee is not discounted.`
               : "Today you pay the $200 Launch Fee plus the first month of your plan.",
@@ -766,11 +799,25 @@ export async function POST(request) {
       );
     }
 
+    if (promoHoldId) {
+      sessionParams.expires_at = Math.floor(Date.now() / 1000) + 31 * 60;
+    }
     const session = await stripeRequest(
       secret,
       "/checkout/sessions",
       sessionParams
     );
+    if (promoHoldId) {
+      try {
+        await tier4Op("attach", { holdId: promoHoldId, sessionId: session.id });
+      } catch (error) {
+        logPaymentPersistenceFailure(
+          "promo_hold_attach_failed",
+          { checkout_session_id: session.id, promo_hold_id: promoHoldId },
+          error
+        );
+      }
+    }
     if (customerRow && customerRow.id) {
       try {
         await recordPendingCheckoutPayment(
@@ -836,6 +883,7 @@ export async function POST(request) {
       liveMode: stripeEnv.liveMode,
     });
   } catch (error) {
+    await releasePromoHold();
     const failure = stripeCustomerFailure("Stripe checkout error:", error);
     return json(failure.status, failure.body);
   }

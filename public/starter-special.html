@@ -42,18 +42,19 @@
     <section class="section" id="offer" style="padding-top: calc(var(--header-h) + 1.5rem);">
       <div class="container">
         <header class="section-intro">
-          <p class="eyebrow">Exclusive QR offer — save $200 on website setup!</p>
+          <p class="eyebrow" id="promo-spots" hidden></p>
+          <p class="eyebrow" id="promo-kicker">Exclusive QR offer — save $200 on website setup!</p>
           <h1>Get Your Business Online for Just $44/Month</h1>
-          <p class="section-lead">A professional, one-page digital flyer website for your small business. Perfect for restaurants, food trucks, coffee shops, hair salons, barbershops, and other local businesses that want a simple, affordable online presence. Your website can feature an interactive food or drink menu, or an interactive services section, depending on your business, along with your photos, hours, and contact information.<br><br>Pay $44 today, then $44 each month. The normal $200 setup fee is waived — your promotional setup fee is $0. Billing continues monthly until you cancel. Cancel before your next renewal to avoid future charges.</p>
+          <p class="section-lead">A professional, one-page digital flyer website for your small business. Perfect for restaurants, food trucks, coffee shops, hair salons, barbershops, and other local businesses that want a simple, affordable online presence. Your website can feature an interactive food or drink menu, or an interactive services section, depending on your business, along with your photos, hours, and contact information.<br><br><span id="promo-price">Pay $44 today, then $44 each month. The normal $200 setup fee is waived — your promotional setup fee is $0. Billing continues monthly until you cancel. Cancel before your next renewal to avoid future charges.</span></p>
         </header>
         <ul class="starter-points">
-          <li>$44 due today</li>
+          <li id="promo-due">$44 due today</li>
           <li>$44/month afterward</li>
-          <li>Setup fee: <s>$200</s> $0</li>
+          <li id="promo-setup">Setup fee: <s>$200</s> $0</li>
           <li>One-page digital flyer</li>
         </ul>
         <div class="example-actions">
-          <a class="btn btn-accent" href="/onboarding.html?promo=tier4-setup">Start the $44 offer</a>
+          <a class="btn btn-accent" id="promo-cta" href="/onboarding.html?promo=tier4-setup">Start the $44 offer</a>
         </div>
         <div class="example-grid" style="margin-top: 1.5rem;">
           <article class="example-card">
@@ -95,6 +96,31 @@
   <script>
     document.getElementById("year").textContent = String(new Date().getFullYear());
   </script>
-  <script src="/i18n.js?v=offer1" type="module"></script>
+  <script src="/i18n.js?v=offer2" type="module"></script>
+  <script>
+    fetch("/api/tier4-promo", { cache: "no-store" })
+      .then(function (response) { return response.ok ? response.json() : null; })
+      .then(function (quote) {
+        var copy = quote && quote.copy;
+        if (!copy) return;
+        function setText(id, value) {
+          if (!value) return;
+          var node = document.getElementById(id);
+          if (node) node.textContent = value;
+        }
+        var spots = document.getElementById("promo-spots");
+        if (copy.spots && spots) {
+          spots.hidden = false;
+          spots.textContent = copy.spots;
+        }
+        setText("promo-kicker", copy.kicker);
+        setText("promo-price", copy.price);
+        setText("promo-due", copy.due);
+        setText("promo-setup", copy.setup);
+        setText("promo-cta", copy.button);
+        if (window.fwdApplyLang) window.fwdApplyLang();
+      })
+      .catch(function () {});
+  </script>
 </body>
 </html>

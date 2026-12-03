@@ -79,10 +79,16 @@ const UNIQUE = {
 
 const db = {};
 let clock = Date.parse("2026-10-01T00:00:00Z");
-const supa = { mode: "up", failWhen: null, migration009: true, calls: [] };
+const supa = { mode: "up", failWhen: null, migration009: true, calls: [], promo: null, promoMissing: false };
+
+function freshPromo() {
+  return { status: "active", discountPercent: 100, spotsTotal: 100, spotsRedeemed: 0, holds: [] };
+}
 
 function resetDb() {
   for (const table of Object.keys(COLUMNS)) db[table] = [];
+  supa.promo = freshPromo();
+  supa.promoMissing = false;
 }
 
 function fieldValue(row, key) {
@@ -175,6 +181,17 @@ async function fakeSupabase(url, init) {
   }
   if (supa.mode === "http503") return pgError(503, "PGRST000", "Service Unavailable");
   if (supa.failWhen && supa.failWhen(method, table)) return pgError(503, "PGRST000", "Injected failure");
+  if (rel === "rpc/tier4_promo_op") {
+    if (supa.promoMissing) return pgError(404, "PGRST202", "function public.tier4_promo_op does not exist");
+    const logic = await import("../lib/promotions/tier4-promo.mjs");
+    const rpcBody = init && init.body ? JSON.parse(init.body) : {};
+    const payload = rpcBody.p_payload || {};
+    const result = logic.applyPromoAction(supa.promo, rpcBody.p_action, payload, new Date());
+    supa.promo = result.state;
+    const { state, ...publicResult } = result;
+    return new Response(JSON.stringify(publicResult), { status: 200, headers: { "Content-Type": "application/json" } });
+  }
+
   if (!COLUMNS[table]) return pgError(404, "42P01", `relation "${table}" does not exist`);
 
   const { filters, order, limit } = parseQuery(url.search);
@@ -838,7 +855,51 @@ const tier4Session = stripe.sessions.get(tier4.body.sessionId);
 check("Tier 4 monthly checkout is $44 + reports + $200, without the dashboard", tier4.status === 200 && tier4Session && tier4Session.amount_total === 4400 + 2000 + 20000 && tier4Session.metadata.tier === "tier4" && tier4Session.metadata.website_languages === "en-es" && tier4Session.metadata.admin_dashboard_requested === "no");
 const tier4Promo = await callCheckout({ tier: "tier4", addOns: [], promo: "tier4-setup" });
 const tier4PromoSession = stripe.sessions.get(tier4Promo.body.sessionId);
-check("Tier 4 promo checkout is $44 with the setup fee waived", tier4Promo.status === 200 && tier4PromoSession && tier4PromoSession.amount_total === 4400 && tier4PromoSession.metadata.promo === "tier4-setup" && tier4PromoSession.metadata.launch_fee_cents === "0" && !tier4PromoSession._params["line_items[1][quantity]"]);
+check("Tier 4 promo checkout is $44 with the setup fee waived", tier4Promo.status === 200 && tier4PromoSession && tier4PromoSession.amount_total === 4400 && tier4PromoSession.metadata.promo === "tier4-setup" && tier4PromoSession.metadata.launch_fee_cents === "0" && tier4PromoSession.metadata.promo_hold_id && !tier4PromoSession._params["line_items[1][quantity]"]);
+const promoLogic = await import("../lib/promotions/tier4-promo.mjs");
+check("a 50% setup discount is $100 and the first payment is $144", promoLogic.discountedSetupCents(50) === 10000 && promoLogic.discountedSetupCents(100) === 0 && promoLogic.discountedSetupCents(0) === 20000 && promoLogic.discountedSetupCents(33) === 13400);
+const oneSpot = promoLogic.freshPromoState();
+oneSpot.discountPercent = 50;
+oneSpot.spotsTotal = 1;
+const firstHold = promoLogic.reserveSpot(oneSpot, "2026-12-03T12:00:00Z");
+const secondHold = promoLogic.reserveSpot(firstHold.state, "2026-12-03T12:00:01Z");
+check("one remaining spot cannot be reserved twice", firstHold.reserved && firstHold.quote.setupFeeCents === 10000 && firstHold.quote.firstPaymentCents === 14400 && !secondHold.reserved && secondHold.quote.phase === "sold_out" && secondHold.quote.setupFeeCents === 20000);
+const redeemedOnce = promoLogic.redeemPromoHold(firstHold.state, { holdId: firstHold.holdId, sessionId: "cs_once" });
+const redeemedTwice = promoLogic.redeemPromoHold(redeemedOnce.state, { holdId: firstHold.holdId, sessionId: "cs_once" });
+check("a paid spot is counted once", redeemedOnce.counted && redeemedOnce.state.spotsRedeemed === 1 && redeemedTwice.duplicate && redeemedTwice.state.spotsRedeemed === 1);
+const expiredState = promoLogic.freshPromoState();
+expiredState.spotsTotal = 1;
+const expiring = promoLogic.reserveSpot(expiredState, "2026-12-03T12:00:00Z");
+const released = promoLogic.releasePromoHold(expiring.state, { holdId: expiring.holdId });
+const afterRelease = promoLogic.reserveSpot(released.state, "2026-12-03T12:05:00Z");
+check("a failed or expired checkout releases the spot", released.released && afterRelease.reserved);
+const resetAfterSale = promoLogic.resetPromoCounter(redeemedOnce.state);
+const replay = promoLogic.redeemPromoHold(resetAfterSale, { holdId: firstHold.holdId, sessionId: "cs_once" });
+check("reset clears the counter without counting an old payment again", resetAfterSale.spotsRedeemed === 0 && replay.duplicate && replay.state.spotsRedeemed === 0);
+supa.promo = { status: "active", discountPercent: 50, spotsTotal: 1, spotsRedeemed: 0, holds: [] };
+const halfOff = await callCheckout({ tier: "tier4", addOns: [], promo: "tier4-setup", email: "promo-half@example.com" });
+const halfSession = stripe.sessions.get(halfOff.body.sessionId);
+const soldOut = await callCheckout({ tier: "tier4", addOns: [], promo: "tier4-setup", email: "promo-sold@example.com" });
+const soldSession = stripe.sessions.get(soldOut.body.sessionId);
+check("the second concurrent promo checkout pays the regular $244", halfOff.status === 200 && halfSession && halfSession.amount_total === 14400 && lineAmount(halfSession._params, 0) === 4400 && lineAmount(halfSession._params, 1) === 10000 && soldOut.status === 200 && soldSession && soldSession.amount_total === 24400 && soldSession.metadata.launch_fee_cents === "20000" && !soldSession.metadata.promo_hold_id);
+const paidEvent = eventFor(halfSession);
+const paidDelivery = await deliver(paidEvent);
+const replayDelivery = await deliver({ ...paidEvent, id: "evt_test_promo_replay" });
+check("Stripe confirmation counts one spot and a duplicate event does not", paidDelivery.status === 200 && replayDelivery.status === 200 && supa.promo.spotsRedeemed === 1);
+const expiredDelivery = await deliver(eventFor(halfSession, "checkout.session.expired"));
+check("an expired session does not release a spot that was already paid", expiredDelivery.status === 200 && supa.promo.spotsRedeemed === 1 && supa.promo.holds.filter((hold) => hold.status === "held").length === 0);
+supa.promo = { status: "active", discountPercent: 100, spotsTotal: 1, spotsRedeemed: 0, holds: [] };
+stripe.failCheckout = true;
+const failedPromo = await callCheckout({ tier: "tier4", addOns: [], promo: "tier4-setup", email: "promo-fail@example.com" });
+stripe.failCheckout = false;
+const recovered = await callCheckout({ tier: "tier4", addOns: [], promo: "tier4-setup", email: "promo-retry@example.com" });
+const recoveredSession = stripe.sessions.get(recovered.body.sessionId);
+check("a failed Stripe session releases the held spot", failedPromo.status !== 200 && recovered.status === 200 && recoveredSession && recoveredSession.amount_total === 4400);
+supa.promo = { status: "paused", discountPercent: 100, spotsTotal: 5, spotsRedeemed: 0, holds: [] };
+const pausedPromo = await callCheckout({ tier: "tier4", addOns: [], promo: "tier4-setup", email: "promo-paused@example.com" });
+const pausedSession = stripe.sessions.get(pausedPromo.body.sessionId);
+check("a paused promotion charges the regular setup fee", pausedPromo.status === 200 && pausedSession && pausedSession.amount_total === 24400 && pausedSession.metadata.launch_fee_cents === "20000");
+supa.promo = freshPromo();
 const tier4PromoIgnored = await callCheckout({ tier: "tier2", addOns: [], promo: "tier4-setup" });
 const tier4PromoIgnoredSession = stripe.sessions.get(tier4PromoIgnored.body.sessionId);
 check("The setup waiver does not apply to Tier 2", tier4PromoIgnored.status === 200 && tier4PromoIgnoredSession && tier4PromoIgnoredSession.amount_total === 22500 + 20000 && !tier4PromoIgnoredSession.metadata.promo);

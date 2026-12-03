@@ -23,6 +23,15 @@ export const PHRASES = [
   ["Get Your Business Online for Just $44/Month", "Ponga su negocio en línea por solo $44 al mes"],
   ["A professional, one-page digital flyer website for your small business. Perfect for restaurants, food trucks, coffee shops, hair salons, barbershops, and other local businesses that want a simple, affordable online presence. Your website can feature an interactive food or drink menu, or an interactive services section, depending on your business, along with your photos, hours, and contact information.", "Un sitio profesional de una página, como un volante digital, para su pequeño negocio. Ideal para restaurantes, camiones de comida, cafeterías, salones de belleza, barberías y otros negocios locales que desean una presencia en línea sencilla y económica. Su sitio puede incluir un menú interactivo de comida o bebida, o una sección interactiva de servicios, según su negocio, junto con sus fotos, su horario y su información de contacto."],
   ["Pay $44 today, then $44 each month. The normal $200 setup fee is waived — your promotional setup fee is $0. Billing continues monthly until you cancel. Cancel before your next renewal to avoid future charges.", "Pague $44 hoy y después $44 cada mes. La tarifa normal de configuración de $200 queda exenta — su tarifa promocional de configuración es $0. El cobro mensual continúa hasta que cancele. Cancele antes de su próxima renovación para evitar cargos futuros."],
+  ["Promotion Sold Out", "Promoción agotada"],
+  ["The promotional price is paused.", "El precio promocional está en pausa."],
+  ["1 promotional spot remaining", "Queda 1 lugar promocional"],
+  ["Pay $244 today, then $44 each month. The setup fee is $200. Billing continues monthly until you cancel. Cancel before your next renewal to avoid future charges.", "Pague $244 hoy y después $44 cada mes. La tarifa de configuración es $200. El cobro mensual continúa hasta que cancele. Cancele antes de su próxima renovación para evitar cargos futuros."],
+  ["$244 due today", "$244 hoy"],
+  ["Setup fee: $0", "Tarifa de configuración: $0"],
+  ["Setup fee: $200", "Tarifa de configuración: $200"],
+  ["Continue at the regular price", "Continuar al precio normal"],
+  ["Start checkout", "Comenzar el pago"],
   ["$44 due today", "$44 hoy"],
   ["$44/month afterward", "$44 al mes después"],
   ["Setup fee:", "Tarifa de configuración:"],
@@ -255,6 +264,10 @@ const PATTERNS = [
   [/^(\$[\d,]+(?:\.\d{2})?)\/month until canceled$/, "$1/mes hasta que cancele"],
   [/^Sample total (\$[\d,]+\.\d{2})$/, "Total de muestra $1"],
   [/^Tier Finder recommendation: (tier\d)\./, "Recomendación del buscador de nivel: $1."],
+  [/^(\d+) promotional spots remaining$/, "Quedan $1 lugares promocionales"],
+  [/^\$(\d+(?:\.\d{2})?) due today$/, "$1 hoy"],
+  [/^Setup fee: \$(\d+(?:\.\d{2})?)$/, "Tarifa de configuración: $1"],
+  [/^Pay \$(\d+(?:\.\d{2})?) today, then \$44 each month\. The normal \$200 setup fee is discounted to \$(\d+(?:\.\d{2})?)\. Billing continues monthly until you cancel\. Cancel before your next renewal to avoid future charges\.$/, "Pague $1 hoy y después $$44 cada mes. La tarifa normal de configuración de $$200 queda en $2. El cobro mensual continúa hasta que cancele. Cancele antes de su próxima renovación para evitar cargos futuros."],
 ];
 
 export function translatePhrase(text) {
