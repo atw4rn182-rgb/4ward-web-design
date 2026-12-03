@@ -163,7 +163,50 @@
           <h2 id="step2-heading">What’s included in your plan</h2>
           <p class="onboard-step-lead">Confirm the package you want. Every plan includes a $200 one-time setup fee. Tier 2 includes the admin dashboard. Monthly plans can add optional recurring add-ons below. The Admin Dashboard is not available on Tier 4. You’ll see the updated total before checkout. After payment is confirmed, 4Ward starts from the business details, logo, images, and content you provide here.</p>
 
-          <div class="form-row">
+          <fieldset class="onboard-addons" id="promo-features" hidden>
+            <legend>What should your website do?</legend>
+            <p class="onboard-hint">Your package automatically includes all features from lower tiers. We've selected the most affordable package that supports everything you requested.</p>
+            <p class="onboard-hint">Do you just need a professional online flyer, business information, or a digital menu?</p>
+            <p class="onboard-hint">Tier 4 at $44/month includes a one-page site, menu or services, hours, location, and clickable contact information. It does not include online ordering, a customer dashboard, multiple departments, or Google Business Profile setup.</p>
+            <fieldset>
+              <legend>Would you like customers to place orders and pay directly through your website?</legend>
+              <label class="onboard-check"><input type="radio" name="featureOrdering" value="no" checked /> <span>No, I only need to display my menu or services.</span></label>
+              <label class="onboard-check"><input type="radio" name="featureOrdering" value="yes" /> <span>Yes, I want online ordering and payments.</span></label>
+              <p class="onboard-hint" id="promo-note-ordering" hidden>Online ordering and Stripe payment processing are available starting with Tier 1 at $99/month. Your package has been updated.</p>
+            </fieldset>
+            <fieldset>
+              <legend>Would you like to update your own menu, business hours, locations, or other supported website content?</legend>
+              <label class="onboard-check"><input type="radio" name="featureAdmin" value="no" checked /> <span>No, I don't need an admin dashboard.</span></label>
+              <label class="onboard-check"><input type="radio" name="featureAdmin" value="yes" /> <span>Yes, I want to manage my website content myself.</span></label>
+              <p class="onboard-hint" id="promo-note-admin" hidden>Self-service website management requires Tier 2 at $225/month. This includes a secure customer dashboard powered by Supabase.</p>
+            </fieldset>
+            <fieldset>
+              <legend>Does your business need multiple pages, departments, or advanced website features?</legend>
+              <label class="onboard-check"><input type="radio" name="featureMulti" value="no" checked /> <span>No, a simpler website is sufficient.</span></label>
+              <label class="onboard-check"><input type="radio" name="featureMulti" value="yes" /> <span>Yes, I need multiple pages or departments.</span></label>
+              <p class="onboard-hint" id="promo-note-multi" hidden>Multiple pages and departments require Tier 3 at $399/month. Your package has been updated.</p>
+            </fieldset>
+            <div class="form-row">
+              <label for="promo-tier">Chosen package</label>
+              <select id="promo-tier">
+                <option value="tier4">Tier 4 — Online Flyer ($44/month)</option>
+                <option value="tier1">Tier 1 — Small Business Website ($99/month)</option>
+                <option value="tier2">Tier 2 — Business Management ($225/month)</option>
+                <option value="tier3">Tier 3 — Premium Multi-Department Website ($399/month)</option>
+              </select>
+            </div>
+            <p class="onboard-hint">Google Business Profile setup assistance is included with Tier 1 and above, subject to Google eligibility and verification. Verification is not guaranteed.</p>
+            <ul class="onboard-addon-points" id="promo-config-summary" aria-live="polite">
+              <li id="promo-sum-package"></li>
+              <li id="promo-sum-regular"></li>
+              <li id="promo-sum-discount"></li>
+              <li id="promo-sum-setup"></li>
+              <li id="promo-sum-due"></li>
+              <li id="promo-sum-then"></li>
+            </ul>
+          </fieldset>
+
+          <div class="form-row" id="tier-select-row">
             <label for="tier-select">Chosen tier</label>
             <select id="tier-select" name="chosenTier" required>
               <option value="tier4">Tier 4 — Online Flyer ($44/mo, or $1,256 upfront)</option>
@@ -359,6 +402,10 @@
           <p class="onboard-step-lead">We’ll email your onboarding details first, then open Stripe Checkout. Today you pay the $200 Launch Fee plus the first month of your plan and any selected recurring add-ons. Card details never touch this website.</p>
 
           <article class="payment-summary" id="payment-summary"></article>
+          <label class="onboard-check" id="promo-approve-row" hidden>
+            <input id="promo-approve" type="checkbox" />
+            <span>I have reviewed this package and approve the total due today.</span>
+          </label>
 
           <ul class="payment-points">
             <li>Due today: $200 Launch Fee + first month (including selected recurring add-ons)</li>
@@ -393,8 +440,8 @@
 
   <script src="https://js.stripe.com/v3/"></script>
   <script src="pricing-addons.js"></script>
-  <script src="onboarding.js?v=promo1"></script>
+  <script src="onboarding.js?v=funnel1"></script>
   <script src="script.js?v=lang1"></script>
-  <script type="module" src="i18n.js?v=demo1"></script>
+  <script type="module" src="i18n.js?v=offer4"></script>
 </body>
 </html>

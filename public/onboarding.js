@@ -1,5 +1,8 @@
 (function () {
   const STORAGE_KEY = "4ward-onboarding-v1";
+  const PROMO_RANK = { tier4: 0, tier1: 1, tier2: 2, tier3: 3 };
+  let promoCode = "";
+  let promoSetupCents = 20000;
   const MAX_LOGO_BYTES = 1.2 * 1024 * 1024;
   const LAUNCH_FEE_CENTS = 20000;
   const pricingAddons = window.FwdPricingAddons || {
@@ -361,7 +364,65 @@
     if (offerServiceRow) offerServiceRow.hidden = !service;
   }
 
+  function selectedPromoFeatures() {
+    const yes = (name) => ((form.querySelector('input[name="' + name + '"]:checked') || {}).value === "yes");
+    return { ordering: yes("featureOrdering"), admin: yes("featureAdmin"), multi: yes("featureMulti") };
+  }
+
+  function requiredPromoTier(features) {
+    if (features.multi) return "tier3";
+    if (features.admin) return "tier2";
+    if (features.ordering) return "tier1";
+    return "tier4";
+  }
+
+  function applyPromoTier() {
+    if (!promoCode || !tierSelect) return;
+    const features = selectedPromoFeatures();
+    const required = requiredPromoTier(features);
+    const picker = document.getElementById("promo-tier");
+    const current = picker && PROMO_RANK[picker.value] >= PROMO_RANK[required] ? picker.value : required;
+    if (picker) {
+      Array.from(picker.options).forEach((option) => {
+        option.disabled = PROMO_RANK[option.value] < PROMO_RANK[required];
+      });
+      picker.value = current;
+    }
+    tierSelect.value = current;
+    ["ordering", "admin", "multi"].forEach((key) => {
+      const note = document.getElementById("promo-note-" + key);
+      if (note) note.hidden = !features[key];
+    });
+    const box = document.getElementById("promo-features");
+    if (box) box.hidden = false;
+    const tierRow = document.getElementById("tier-select-row");
+    if (tierRow) tierRow.hidden = true;
+    const approve = document.getElementById("promo-approve-row");
+    const approveInput = document.getElementById("promo-approve");
+    if (approve) approve.hidden = false;
+    if (approveInput) approveInput.required = true;
+    const names = {
+      tier4: "Tier 4 — Online Flyer",
+      tier1: "Tier 1 — Small Business Website",
+      tier2: "Tier 2 — Business Management",
+      tier3: "Tier 3 — Premium Multi-Department Website",
+    };
+    const tier = TIERS[current];
+    const due = promoSetupCents + (tier.monthlyCents || 0);
+    const setLine = (id, value) => {
+      const node = document.getElementById(id);
+      if (node) node.textContent = value;
+    };
+    setLine("promo-sum-package", "Recommended package: " + names[current]);
+    setLine("promo-sum-regular", "Regular setup fee: $200");
+    setLine("promo-sum-discount", "Promotional setup discount: " + Math.round((20000 - promoSetupCents) / 200) + "%");
+    setLine("promo-sum-setup", "Setup fee: " + money(promoSetupCents));
+    setLine("promo-sum-due", "Due today " + money(due));
+    setLine("promo-sum-then", "Then " + money(tier.monthlyCents || 0) + " each month");
+  }
+
   function renderTier() {
+    if (promoCode) applyPromoTier();
     const tierKey = tierSelect.value;
     const tier = TIERS[tierKey] || TIERS.tier2;
     const isMonthly = tier.mode === "subscription";
@@ -370,14 +431,15 @@
     const dashboardIncludedNote = document.getElementById("dashboard-included");
     if (dashboardIncludedNote) dashboardIncludedNote.hidden = !dashboardIncluded;
     if (adminDashboardInput) {
-      if (!allowDashboard) adminDashboardInput.checked = false;
-      adminDashboardInput.disabled = !allowDashboard;
+      const adminIncluded = allowDashboard && !(promoCode && selectedPromoFeatures().admin);
+      if (!adminIncluded) adminDashboardInput.checked = false;
+      adminDashboardInput.disabled = !adminIncluded;
       const dashboardRow = adminDashboardInput.closest("label");
-      if (dashboardRow) dashboardRow.hidden = !allowDashboard;
+      if (dashboardRow) dashboardRow.hidden = !adminIncluded;
     }
     if (addonsField) addonsField.hidden = !isMonthly;
     const offerFields = document.getElementById("offer-fields");
-    if (offerFields) offerFields.hidden = !isMonthly;
+    if (offerFields) offerFields.hidden = Boolean(promoCode) || !isMonthly;
     syncOfferFields();
     syncLanguageFields();
 
@@ -391,13 +453,14 @@
     }
 
     const monthlyTotal = (tier.monthlyCents || 0) + addonCents;
+    const setupCents = promoCode && isMonthly ? promoSetupCents : LAUNCH_FEE_CENTS;
     const dueToday = isMonthly
-      ? LAUNCH_FEE_CENTS + monthlyTotal
+      ? setupCents + monthlyTotal
       : tier.dueCents || LAUNCH_FEE_CENTS;
     const dueLabel = isMonthly
       ? money(dueToday) +
         " today (" +
-        money(LAUNCH_FEE_CENTS) +
+        money(setupCents) +
         " launch + " +
         money(monthlyTotal) +
         " this month)"
@@ -427,7 +490,7 @@
         "<div><dt>Plan</dt><dd>" +
         tier.label +
         "</dd></div>" +
-        "<div><dt>Launch Fee</dt><dd>$200 one-time</dd></div>" +
+        "<div><dt>Launch Fee</dt><dd>" + money(setupCents) + " one-time</dd></div>" +
         "<div><dt>First month</dt><dd>" +
         firstMonth +
         "</dd></div>" +
@@ -463,6 +526,7 @@
     }
 
     writeSummary(isMonthly ? money(monthlyTotal) : "Included in buy-out", dueLabel, thenLabel);
+    if (promoCode) return;
     const requestId = ++previewRequest;
     const offerPayload = selectedOfferPayload();
     clearTimeout(previewTimer);
@@ -607,6 +671,7 @@
     const payload = {
       tier: tierSelect.value,
       promo: promoCode,
+      features: promoCode ? selectedPromoFeatures() : undefined,
       companyName: companyLabelFromInfo(companyInformation),
       contactName: data.get("name") || "",
       email: data.get("email") || "",
@@ -628,10 +693,10 @@
       domainThirdChoice: normalizeDomain(data.get("domainThirdChoice") || ""),
       signedAgreement: document.getElementById("signed-agreement")?.checked ? "yes" : "no",
       addOns: selectedAddOnIds(TIERS[tierSelect.value]),
-      offer: offerSelect ? offerSelect.value : "",
-      businessAddress: offerAddress ? offerAddress.value : "",
-      addressAttested: offerAttest && offerAttest.checked ? "yes" : "no",
-      serviceBranch: offerService ? offerService.value : "",
+      offer: promoCode || !offerSelect ? "" : offerSelect.value,
+      businessAddress: promoCode || !offerAddress ? "" : offerAddress.value,
+      addressAttested: !promoCode && offerAttest && offerAttest.checked ? "yes" : "no",
+      serviceBranch: promoCode || !offerService ? "" : offerService.value,
       websiteLanguages: (form.querySelector('input[name="websiteLanguages"]:checked') || {}).value || "",
       websiteLanguage: (document.getElementById("website-language") || {}).value || "",
       _hp_ref: "",
@@ -816,7 +881,29 @@
   if (offerAddress && storedOffer && storedOffer.address) offerAddress.value = storedOffer.address;
   if (offerAttest && storedOffer && storedOffer.attested) offerAttest.checked = true;
   if (offerService && storedOffer && storedOffer.service) offerService.value = storedOffer.service;
-  const promoCode = params.get("promo") === "tier4-setup" ? "tier4-setup" : "";
+  promoCode = params.get("promo") === "tier4-setup" ? "tier4-setup" : "";
+  if (promoCode) {
+    fetch("/api/tier4-promo", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((quote) => {
+        if (quote && typeof quote.setupFeeCents === "number") promoSetupCents = quote.setupFeeCents;
+        renderTier();
+        if (window.fwdApplyLang) window.fwdApplyLang();
+      })
+      .catch(() => {});
+    document.getElementById("promo-tier")?.addEventListener("change", () => {
+      renderTier();
+      saveState();
+    });
+    form?.querySelectorAll('input[name^="feature"]').forEach((input) => {
+      input.addEventListener("change", () => {
+        const picker = document.getElementById("promo-tier");
+        if (picker) picker.value = requiredPromoTier(selectedPromoFeatures());
+        renderTier();
+        saveState();
+      });
+    });
+  }
   const tierParam = params.get("tier");
   if (promoCode && tierSelect) {
     tierSelect.value = "tier4";

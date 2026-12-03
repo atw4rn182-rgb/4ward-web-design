@@ -30,6 +30,7 @@ import {
   subscriptionBlocksOffer,
 } from "@/lib/pricing/first-month-offer";
 import { formatUsd } from "@/lib/promotions/tier4-promo.mjs";
+import { PROMO_TIER_RANK, promoTierAllowed, readPromoFeatures } from "@/lib/promotions/feature-tier.mjs";
 import { reserveTier4Checkout, tier4Op } from "@/lib/promotions/tier4-store";
 
 const TIERS = {
@@ -553,7 +554,7 @@ export async function POST(request) {
   const logoMimeType = sanitize(body.logoMimeType, 80);
   const logoBase64 = sanitize(body.logoBase64, 2_000_000);
   const signedAgreement = sanitize(body.signedAgreement, 20);
-  const addOnIds = normalizeAddOns(body.addOns, tier);
+  let addOnIds = normalizeAddOns(body.addOns, tier);
   const domainPreferred = normalizeDomainInput(body.domainPreferred);
   const domainSecondChoice = normalizeDomainInput(body.domainSecondChoice);
   const domainThirdChoice = normalizeDomainInput(body.domainThirdChoice);
@@ -597,6 +598,17 @@ export async function POST(request) {
     serviceBranch: body.serviceBranch,
     mode: tier.mode,
   });
+  const promoFeatures = readPromoFeatures(body.features);
+  const promoRequested =
+    sanitize(body.promo, 40) === "tier4-setup" &&
+    tier.mode === "subscription" &&
+    Object.prototype.hasOwnProperty.call(PROMO_TIER_RANK, tier.id);
+  if (promoRequested && !promoTierAllowed(tier.id, promoFeatures)) {
+    return json(400, { error: "The selected package does not include every feature you chose." });
+  }
+  if (promoRequested && promoFeatures.admin) {
+    addOnIds = addOnIds.filter((id) => id !== "admin_dashboard");
+  }
   const totals = checkoutTotals({
     tierCents: tier.amount,
     addonCents: addonCents(addOnIds),
@@ -604,7 +616,7 @@ export async function POST(request) {
     responder: offer.responder,
     mode: tier.mode,
   });
-  const promo = sanitize(body.promo, 40) === "tier4-setup" && tier.id === "tier4" && tier.mode === "subscription";
+  const promo = promoRequested;
   let promoHoldId = "";
   let promoQuote = null;
   if (promo) {
@@ -671,7 +683,10 @@ export async function POST(request) {
     performance_reports_requested: addOnIds.includes("performance_reports")
       ? "yes"
       : "no",
-    admin_dashboard_requested: dashboardIncluded(tier) || addOnIds.includes("admin_dashboard") ? "yes" : "no",
+    admin_dashboard_requested: dashboardIncluded(tier) || promoFeatures.admin || addOnIds.includes("admin_dashboard") ? "yes" : "no",
+    features_ordering: promo && promoFeatures.ordering ? "yes" : "",
+    features_admin: promo && promoFeatures.admin ? "yes" : "",
+    features_multi: promo && promoFeatures.multi ? "yes" : "",
     recurring_plan_cents: String(tier.amount),
     domain_preferred: domainPreferred,
     domain_second_choice: domainSecondChoice || "",
